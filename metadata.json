@@ -1,0 +1,6 @@
+{
+  "name": "MyRounds",
+  "description": "A workout interval timer app with editable routines, work and rest countdowns, audio beeps, voice cues with English idioms, effort rating, session history, and Android installation support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

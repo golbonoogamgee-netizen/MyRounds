@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MyRounds</title>
+<meta name="claude:search" content="A workout interval timer prototype with editable routines such as plank and jump rope. Start a routine, follow work and rest countdowns with beeps and voice cues, rate the effort and see a session history.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef1f8;--card:#fff;--ink:#17204a;--mute:#5a6387;--line:#d5daea;--work:#2f4fd6;--rest:#f2b01e;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#10152e;--card:#1a2142;--ink:#eef1ff;--mute:#a7afd4;--line:#303963;--work:#4a68e8}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#10152e;--card:#1a2142;--ink:#eef1ff;--mute:#a7afd4;--line:#303963;--work:#4a68e8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif}
+main{max-width:440px;margin:auto;padding:20px 16px 40px}
+h1,h2,.big{font-family:'Barlow Condensed',sans-serif;line-height:1.05;margin:0}
+h1{font-size:42px}h2{font-size:26px;margin:28px 0 10px}
+p{margin:6px 0;color:var(--mute)}
+button,input{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px 14px}
+input{width:100%}
+button{cursor:pointer;font-weight:600}
+button:focus-visible,input:focus-visible{outline:3px solid var(--rest);outline-offset:2px}
+.go{background:var(--work);border-color:var(--work);color:var(--on)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 0;border-bottom:1px solid var(--line)}
+.row b{font-size:19px;display:block}.row span{color:var(--mute);font-size:14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{font-size:14px;color:var(--mute)}
+#run{position:fixed;inset:0;background:var(--work);color:#fff;display:none;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;text-align:center;padding:24px;overflow:auto}
+#run.rest{background:var(--rest);color:#17204a}
+#run button{background:transparent;border-color:currentColor}
+#eng{max-width:340px}#eng b{display:block;font-size:26px}#eng p{color:inherit}
+.big{font-size:min(34vw,140px);font-variant-numeric:tabular-nums}
+#dots{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:300px}
+#dots i{width:20px;height:20px;border-radius:50%;border:3px solid currentColor}
+#dots i.on{background:currentColor}
+</style>
+</head>
+<body>
+<main>
+<h1>MyRounds</h1>
+<p id="stats"></p>
+<h2>My routines</h2>
+<div id="list"></div>
+<h2 id="ft">Add a routine</h2>
+<div class="grid">
+<label style="grid-column:1/-1">Name<input id="n" placeholder="Squats"></label>
+<label>Rounds<input id="r" type="number" min="1" value="8"></label>
+<label>Work (seconds)<input id="w" type="number" min="5" value="30"></label>
+<label>Rest (seconds)<input id="s" type="number" min="0" value="30"></label>
+<label>Reminder time<input id="t" type="time" value="07:30"></label>
+</div>
+<p><button class="go" id="save">Save routine</button> <button id="del" hidden>Delete routine</button></p>
+<h2>Why I train</h2>
+<input id="why" aria-label="Why I train" placeholder="To feel strong at 40">
+<h2>History</h2>
+<div id="hist"></div>
+<p>Prototype: reminder times are saved and show while this page is open. Phone notifications need the real Android app.</p>
+</main>
+<div id="run" role="dialog" aria-label="Workout timer">
+<h1 id="ph"></h1><div class="big" id="clock"></div><div id="dots"></div><p id="cue" style="color:inherit"></p><div id="eng" aria-live="polite"></div>
+<div id="ctl"><button id="pause">Pause</button> <button id="skip">Skip</button> <button id="stop">Stop</button></div>
+<div id="rate" hidden><p style="color:inherit">How did it feel?</p><button data-f="Easy">Easy</button> <button data-f="Right">Right</button> <button data-f="Hard">Hard</button></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let db={routines:[{n:'Plank',r:10,w:45,s:35,t:'07:30'},{n:'Jump rope',r:10,w:60,s:30,t:'18:00'}],hist:[],why:''};
+try{db=JSON.parse(localStorage.getItem('myrounds'))||db}catch(e){}
+const keep=()=>{try{localStorage.setItem('myrounds',JSON.stringify(db))}catch(e){}};
+const mins=x=>{const s=x.r*x.w+(x.r-1)*x.s;return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+let editing=null;
+function el(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
+function draw(){
+ $('list').textContent='';
+ db.routines.forEach((x,i)=>{
+  const row=el('div','',$('list'));row.className='row';
+  const info=el('div','',row);el('b',x.n,info);el('span',`${x.r} × ${x.w} s, rest ${x.s} s, total ${mins(x)}, at ${x.t||'any time'}`,info);
+  const a=el('div','',row);a.style.whiteSpace='nowrap';
+  const e=el('button','Edit',a);e.onclick=()=>{editing=i;for(const k of 'nrwst')$(k).value=x[k];$('ft').textContent='Edit routine';$('del').hidden=false;$('del').textContent='Delete routine';$('ft').scrollIntoView()};
+  a.append(' ');const g=el('button','Start',a);g.className='go';g.onclick=()=>start(x);
+ });
+ const days=new Set(db.hist.map(h=>h.d));
+ $('stats').textContent=days.size?`${days.size} active day${days.size>1?'s':''} so far.`+(db.why?' Remember: '+db.why:''):'Start your first round today.';
+ $('hist').textContent='';
+ if(!db.hist.length)el('p','Finished workouts appear here.',$('hist'));
+ db.hist.slice(-7).reverse().forEach(h=>el('p',`${h.d}: ${h.n}, felt ${h.f.toLowerCase()}`,$('hist')));
+}
+$('save').onclick=()=>{
+ const x={n:$('n').value.trim()||'My routine',r:Math.max(1,+$('r').value|0),w:Math.max(5,+$('w').value|0),s:Math.max(0,+$('s').value|0),t:$('t').value};
+ if(editing===null)db.routines.push(x);else db.routines[editing]=x;
+ editing=null;$('del').hidden=true;$('ft').textContent='Add a routine';$('n').value='';keep();draw()};
+$('del').onclick=()=>{const b=$('del');if(b.textContent==='Delete routine'){b.textContent='Tap again to delete';return}
+ db.routines.splice(editing,1);editing=null;b.hidden=true;$('ft').textContent='Add a routine';$('n').value='';keep();draw()};
+$('why').value=db.why;$('why').onchange=e=>{db.why=e.target.value;keep();draw()};
+let cur,round,rest,left,end,timer,paused,ac;
+function beep(f){try{ac=ac||new AudioContext();const o=ac.createOscillator();o.frequency.value=f;o.connect(ac.destination);o.start();o.stop(ac.currentTime+.18)}catch(e){}}
+function say(t,joke){try{speechSynthesis.cancel();
+ const all=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('en'));
+ const men=all.filter(v=>/\bmale\b|\b(guy|ryan|andrew|brian|christopher|eric|daniel|alex|aaron|arthur|david|mark|george)\b/i.test(v.name));
+ const pool=men.length?men:all;
+ const list=[pool.find(v=>/natural|neural|online|google/i.test(v.name))||pool[0]];
+ const low=men.length?1:0.75;
+ const speak=(text,voice,pitch,rate)=>{const u=new SpeechSynthesisUtterance(text);u.lang='en-US';if(voice){u.voice=voice;u.lang=voice.lang}u.pitch=pitch;u.rate=rate;speechSynthesis.speak(u)};
+ speak(t,list[0],low*1.1,1.15);
+ if(joke)speak(joke,list[0],low*1.25,1.1);
+}catch(e){}}
+function phase(isRest,sec){rest=isRest;left=sec;end=Date.now()+sec*1000;
+ $('run').className=isRest?'rest':'';$('ph').textContent=isRest?'Rest':cur.n;
+ $('cue').textContent=`Round ${round} of ${cur.r}`;
+ [...$('dots').children].forEach((d,i)=>d.className=i<(isRest?round:round-1)?'on':'');
+ if(isRest){say('Rest. Now say it out loud, like a dramatic actor: '+exp[0]);$('eng').textContent='';el('b',exp[0],$('eng'));el('p','Your turn: say it like a dramatic actor.',$('eng'))}
+ else{if(!deck.length)deck=[...PHRASES].sort(()=>Math.random()-.5);exp=deck.pop();used.add(exp[0]);$('eng').textContent='';el('b',exp[0],$('eng'));el('p',exp[1],$('eng'));el('p',exp[2],$('eng'));say('Go! '+exp[0]+'! It means: '+exp[1],exp[2])}
+ beep(isRest?440:880);show()}
+let deck=[],exp,used=new Set();
+const PHRASES=[
+['Hang in there','Don’t give up.','Your arms: “We quit.” You: “Hang in there, we have a contract!”'],
+['Piece of cake','Very easy.','“This plank is a piece of cake,” she lied, shaking like a phone on vibrate.'],
+['Break a leg','Good luck. Please keep both legs.','“Jump rope time? Break a leg! No, really, don’t.”'],
+['Couch potato','A person who sits and watches TV a lot.','Your sofa misses you. Stay strong, former couch potato.'],
+['Under the weather','Feeling a bit sick.','“I’m under the weather,” said the man who saw the jump rope.'],
+['Spill the beans','Tell a secret.','Spill the beans: did you really do all ten rounds yesterday?'],
+['Cost an arm and a leg','Be very expensive.','These gym shoes cost an arm and a leg. Now planking is difficult.'],
+['Hit the sack','Go to bed.','After this round I will hit the sack. It is 9 a.m.'],
+['Call it a day','Stop working for now.','You did one round and want to call it a day? Nice try.'],
+['The ball is in your court','It’s your turn to decide or act.','Your abs sent an email: the ball is in your court.'],
+['Once in a blue moon','Very rarely.','My cat exercises once in a blue moon. He calls it “stretching”.'],
+['Bite off more than you can chew','Try to do too much.','Fifty rounds on day one? You bit off more than you can chew.']];
+function show(){$('clock').textContent=left}
+function next(){if(rest){round++;phase(false,cur.w)}else if(round>=cur.r)done();else if(cur.s)phase(true,cur.s);else{round++;phase(false,cur.w)}}
+function tick(){if(paused)return;const l=Math.ceil((end-Date.now())/1000);if(l<=0)return next();if(l!==left){left=l;show();if(l<=3)beep(660)}}
+function start(x){used=new Set();cur=x;round=1;paused=false;$('pause').textContent='Pause';$('dots').textContent='';for(let i=0;i<x.r;i++)el('i','',$('dots'));
+ $('run').style.display='flex';$('ctl').hidden=false;$('rate').hidden=true;phase(false,x.w);clearInterval(timer);timer=setInterval(tick,200)}
+function done(){clearInterval(timer);$('run').className='';$('ph').textContent='Done!';$('clock').textContent='✓';
+ [...$('dots').children].forEach(d=>d.className='on');$('cue').textContent=db.why||'You showed up.';$('ctl').hidden=true;$('rate').hidden=false;say('Well done');$('eng').textContent='';el('p','Today you met: '+[...used].join(', '),$('eng'))}
+$('pause').onclick=()=>{paused=!paused;if(!paused)end=Date.now()+left*1000;$('pause').textContent=paused?'Resume':'Pause'};
+$('skip').onclick=next;
+$('stop').onclick=()=>{clearInterval(timer);$('run').style.display='none'};
+$('rate').onclick=e=>{const f=e.target.dataset.f;if(!f)return;
+ db.hist.push({d:new Date().toLocaleDateString('en-GB'),n:cur.n,f});
+ if(f==='Easy')cur.w+=5;if(f==='Hard')cur.w=Math.max(5,cur.w-5);
+ keep();draw();$('run').style.display='none'};
+let last='';
+setInterval(()=>{const now=new Date().toTimeString().slice(0,5);if(now===last)return;last=now;
+ const x=db.routines.find(r=>r.t===now);if(x){$('stats').textContent='Time for '+x.n+'! '+(db.why||'');beep(880)}},5000);
+draw();
+</script>
+</body>
+</html>
